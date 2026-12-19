@@ -91,6 +91,7 @@ dd{margin:0;font-family:var(--num);text-align:right}
 </header>
 <main>
  <div class="row intro"><div><h1>Торговая сессия</h1><p class="subtitle" id="sub">Solana · Pump.fun</p></div><span class="pill" id="mode">PAPER</span></div>
+ <p class="subtitle" id="timing"></p>
  <div class="cards">
   <div class="card"><div class="label">Свободно</div><div class="big" id="cash">—</div><small id="initial"></small></div>
   <div class="card"><div class="label">Закрытый PnL</div><div class="big" id="pnl">—</div><small id="fees"></small></div>
@@ -141,7 +142,7 @@ const $=id=>document.getElementById(id), fmt=(x,n=5)=>Number(x/1e9).toFixed(n),
  sec=ms=>Number((ms/1000).toFixed(1))+" с",
  clock=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,"0")).join(":").replace(/^00:/,""),
  set=(id,text)=>$(id).textContent=text;
-const reason={flow:"Приток SOL",take:"Тейк-профит",stop:"Стоп-лосс",timeout:"По времени",trail:"Трейлинг",no_fill:"Нет сделки",migration:"Миграция",gap:"Разрыв связи",weak_flow:"Слабый приток",creator_sell:"Продажа автора",chase:"Ушла цена",capacity:"Лимит позиций",window:"Окно истекло",cash:"Мало SOL",liquidity:"Ликвидность",watch:"Наблюдение",pending:"Ждём вход",open:"Открыта",unresolved:"Без оценки"};
+const reason={stale_quote:"Цена устарела",flow:"Приток SOL",take:"Тейк-профит",stop:"Стоп-лосс",timeout:"По времени",trail:"Трейлинг",no_fill:"Нет сделки",migration:"Миграция",gap:"Разрыв связи",weak_flow:"Слабый приток",creator_sell:"Продажа автора",chase:"Ушла цена",capacity:"Лимит позиций",window:"Окно истекло",cash:"Мало SOL",liquidity:"Ликвидность",watch:"Наблюдение",pending:"Ждём вход",open:"Открыта",unresolved:"Без оценки"};
 const actions={signal:"Сигнал входа",exit_signal:"Сигнал выхода",cancel:"Отмена",skip:"Пропуск",buy:"Покупка",sell:"Продажа",unresolved:"Без оценки",stale:"Нет цены"};
 const statusText={starting:"Запуск",connecting:"Подключение",subscribed:"Подписка активна",finished:"Завершено",stopped:"Остановлено",playing:"Воспроизведение",error:"Ошибка"};
 let state,tab="closed",toastTimer,points,plotMax,plotMin;
@@ -209,14 +210,14 @@ function renderTable(){
  const labels={
   closed:["Токен","Выход","В позиции","Результат","PnL, SOL"],
   positions:["Токен","Вход, SOL","В позиции","Состояние","PnL, SOL"],
-  actions:["Токен","Время","Событие","Причина","SOL"]
+  actions:["Токен","Время","Событие","Причина","Ожидание","Возраст цены","SOL"]
  }[tab];
  const rows=items.map(r=>{
    const pnl=r.pnl==null?'<span class="warn">Нет цены</span>':'<span class="num '+color(r.pnl)+'">'+signed(r.pnl,6)+'</span>';
    let values;
    if(tab==="closed")values=[reason[r.reason],sec(r.hold_ms),'<span class="num '+color(r.pnl)+'">'+(r.pct>0?"+":"")+r.pct.toFixed(2)+'%</span>',pnl];
    if(tab==="positions")values=[fmt(r.cost),sec(state.ms-r.opened),r.state==="open"?"Открыта":"Выход · "+reason[r.state],pnl];
-   if(tab==="actions")values=[clock(r.ms),actions[r.action],reason[r.reason],r.action==="sell"?pnl:r.cost?fmt(r.cost):r.budget?fmt(r.budget):"—"];
+   if(tab==="actions")values=[clock(r.ms)+"."+String(r.ms%1000).padStart(3,"0"),actions[r.action],reason[r.reason],r.wait_ms!=null?r.wait_ms+" мс":"—",r.quote_age_ms!=null?r.quote_age_ms+" мс":"—",r.action==="sell"?pnl:r.cost?fmt(r.cost):r.budget?fmt(r.budget):"—"];
    return "<tr><td>"+coin(r)+"</td><td>"+values.join("</td><td>")+"</td></tr>";
  });
  const empty=q?"Совпадений нет":({closed:"Закрытых сделок пока нет",positions:"Нет открытых позиций",actions:"Ждём первый сигнал"})[tab];
@@ -237,10 +238,19 @@ function feed(s){
 }
 function parameters(s){
  const c=s.config;
- const groups=[["Лимит на сделку",fmt(c.size)+" SOL"],["Доля капитала","до "+c.risk_pct+"%"],["Лимит позиций",c.max_positions],["Покупатели","от "+c.buyers],["Чистый приток","от "+fmt(c.min_flow,3)+" SOL"],["Окно входа",sec(c.window)],["Задержка на сторону",c.latency+" мс"],["Ожидание входа",sec(c.ttl)],["Срок цены",sec(c.stale)],["Комиссия кривой",c.fee_bps/100+"%"],["Сетевая комиссия",c.tx_fee+" лампортов"],["Проскальзывание",c.slip_bps/100+"%"],["Допуск на вход",c.max_chase_bps/100+"%"],["Тейк / стоп","+"+c.tp+"% / −"+c.sl+"%"],["Трейлинг",c.trail?c.trail+"%":"выкл."],["Лимит удержания",sec(c.hold)]];
+ const groups=[["Лимит на сделку",fmt(c.size)+" SOL"],["Доля капитала","до "+c.risk_pct+"%"],["Лимит позиций",c.max_positions],["Покупатели","от "+c.buyers],["Чистый приток","от "+fmt(c.min_flow,3)+" SOL"],["Окно входа",sec(c.window)],["Модель",model(s)],["Котировка",s.timing?.fill==="deadline"?"К сроку":"Следующая сделка"],["Срок цены",sec(c.stale)],["Комиссия кривой",c.fee_bps/100+"%"],["Сетевая комиссия",c.tx_fee+" лампортов"],["Проскальзывание",c.slip_bps/100+"%"],["Допуск на вход",c.max_chase_bps/100+"%"],["Тейк / стоп","+"+c.tp+"% / −"+c.sl+"%"],["Трейлинг",c.trail?c.trail+"%":"выкл."],["Лимит удержания",sec(c.hold)]];
  $("params").innerHTML=groups.map(([n,v])=>'<div class="row"><dt class="dim">'+n+'</dt><dd>'+esc(v)+'</dd></div>').join("");
 }
+function model(s){
+ const t=s.timing||{};
+ const preset=t.profile==="mainnet"?"Mainnet 162/1055":t.profile==="netticode"?"Netticode 139/480":String(s.config.latency);
+ return preset+" мс"+(t.overhead_ms?" + "+t.overhead_ms+" мс":"");
+}
 function render(s){
+ const metrics=s.metrics||{};
+ const labels={ping_rtt_ms:"WS RTT",receive_to_signal_ms:"Получение → сигнал",buy_wait_ms:"Покупка",sell_wait_ms:"Продажа",quote_age_ms:"Возраст цены"};
+ const summary=Object.entries(labels).filter(([k])=>metrics[k]?.n).map(([k,label])=>label+" "+metrics[k].p50+"/"+metrics[k].p95+" мс");
+ set("timing",[(s.mode==="live"?s.provider+" · "+s.commitment:"Запись"),"Модель "+model(s),...(summary.length?["p50/p95",...summary]:[])].join(" · "));
  const a=s.stats, f=s.feed, closed=a.sell||0, count=s.positions.length;
  const demo=s.source==="demo", replay=s.mode==="replay";
  set("mode",(replay?"REPLAY · ":"")+(demo?"DEMO":replay?"SOLANA":"LIVE"));

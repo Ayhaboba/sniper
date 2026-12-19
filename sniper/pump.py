@@ -9,6 +9,7 @@ from collections import Counter
 import json
 import re
 import struct
+import time
 
 from .market import Event
 
@@ -187,43 +188,68 @@ def notification(message, ms, counters: Counter):
     return output
 
 
-def request(mint=None):
+def request(mint=None, commitment="confirmed"):
     return {"jsonrpc": "2.0", "id": 1, "method": "logsSubscribe",
-            "params": [{"mentions": [mint or PROGRAM]}, {"commitment": "confirmed"}]}
+            "params": [{"mentions": [mint or PROGRAM]}, {"commitment": commitment}]}
 
 
 class FeedError(Exception):
     pass
 
 
-async def stream(url, mint, clock, counters, status):
+async def stream(url, mint, clock, counters, status, *, commitment="confirmed",
+                 observe=None, received=None):
     from websockets.asyncio.client import connect
     from websockets.exceptions import WebSocketException
+
+    class Direct(connect):
+        def process_redirect(self, exc):
+            return exc  # Credentials must stay on the configured host.
 
     backoff = 1
     while True:
         status("connecting")
+        started = time.monotonic_ns()
         try:
-            async with connect(url, open_timeout=10, close_timeout=2, ping_interval=15,
+            async with Direct(url, open_timeout=10, close_timeout=2, ping_interval=15,
                                ping_timeout=15, max_size=2**22, max_queue=128) as ws:
-                await ws.send(json.dumps(request(mint)))
+                if observe:
+                    observe("connect_ms", (time.monotonic_ns()-started)/1e6)
+                sent = time.monotonic_ns()
+                await ws.send(json.dumps(request(mint, commitment)))
                 ack = json.loads(await asyncio.wait_for(ws.recv(), 10))
                 if not isinstance(ack, dict) or ack.get("id") != 1 or type(ack.get("result")) is not int:
                     raise FeedError("subscription_rejected")
+                if observe:
+                    observe("subscribe_ms", (time.monotonic_ns()-sent)/1e6)
+                last_ping = 0
                 status("subscribed")
                 while True:
                     # A single mint can stay quiet. WebSocket pings check it separately.
-                    msg = json.loads(await asyncio.wait_for(ws.recv(), None if mint else 35))
+                    data = await asyncio.wait_for(ws.recv(), None if mint else 35)
+                    arrived = time.monotonic_ns()
+                    ms = clock()
+                    msg = json.loads(data)
                     if not isinstance(msg, dict) or "error" in msg:
                         raise FeedError("rpc_error")
                     if msg.get("params", {}).get("subscription") != ack["result"]:
                         continue
                     backoff = 1
-                    for event in notification(msg, clock(), counters):
+                    events = notification(msg, ms, counters)
+                    if observe:
+                        observe("decode_ms", (time.monotonic_ns()-arrived)/1e6)
+                        if ws.latency and ws.latency != last_ping:
+                            last_ping = ws.latency
+                            observe("ping_rtt_ms", 1000*last_ping)
+                    for event in events:
                         if not mint or event.mint == mint:
+                            if received:
+                                received(event, arrived)
                             yield event
         except (OSError, EOFError, TimeoutError, WebSocketException, FeedError,
                 KeyError, ValueError, TypeError, AttributeError) as exc:
+            if getattr(getattr(exc, "response", None), "status_code", None) in (401, 403):
+                raise ValueError("Доступ к RPC отклонён. Проверь токен и ограничения провайдера.") from None
             # Do not print exception text or URLs: RPC query strings may carry keys.
             label = str(exc) if isinstance(exc, FeedError) else type(exc).__name__
             counters["disconnects"] += 1

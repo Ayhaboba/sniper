@@ -3,6 +3,7 @@ from collections import Counter, deque
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
+from .timing import Timing
 from .market import BPS, Event, Rules, buy, sell
 
 
@@ -13,6 +14,7 @@ class Order:
     reason: str
     budget: int = 0
     expected: int = 0
+    delay: int = 0
 
 
 @dataclass
@@ -44,7 +46,8 @@ class Launch:
 
 
 class Engine:
-    def __init__(self, rules: Rules, record: Callable = lambda row: None, mint=None):
+    def __init__(self, rules: Rules, record: Callable = lambda row: None, mint=None, timing=Timing()):
+        self.timing = timing
         self.cfg = rules
         self.record = record
         self.mint = mint
@@ -65,6 +68,8 @@ class Engine:
     def log(self, token, action, reason, **extra):
         row = dict(ms=self.now, action=action, reason=reason, cash=self.cash,
                    slot=token.slot, **token.info(), **extra)
+        if token.order and action in ("signal", "exit_signal") and self.timing != Timing():
+            row.update(model_ms=token.order.delay, due_ms=token.order.ms+token.order.delay)
         if token.last:
             row.update(signature=token.last.sig, event_index=token.last.index)
         self.stats[action] += 1
@@ -88,10 +93,13 @@ class Engine:
         self.last_launches.appendleft(dict(**t.info(), state=reason, ms=self.now))
 
     def deadline(self, t):
+        if t.order and self.timing.fill == "deadline":
+            # Resolve before processing the first event at the deadline.
+            return t.order.ms + t.order.delay - 1
         if t.position:
             return None
         if t.order:
-            return t.order.ms + self.cfg.latency + self.cfg.ttl
+            return t.order.ms + t.order.delay + self.cfg.ttl
         return t.start + self.cfg.window
 
     def schedule(self, t):
@@ -105,18 +113,45 @@ class Engine:
         if self.next_expiry is not None and ms > self.next_expiry:
             self.next_expiry = None
             expiring = sorted((self.deadline(t), t.mint) for t in self.active.values()
-                              if not t.position)
+                              if self.deadline(t) is not None)
             for at, mint in expiring:
                 t = self.active[mint]
                 if ms <= at:
                     self.schedule(t)
                     break
                 self.now = at + 1
-                if t.order:
+                if t.order and self.timing.fill == "deadline":
+                    self.at_deadline(t)
+                elif t.order:
                     self.finish(t, "cancel", "no_fill")
                 else:
                     self.finish(t, "skip", "window")
         self.now = ms
+
+    def at_deadline(self, t):
+        # The last observed state is a proxy. Never borrow the next trade's price.
+        e = t.last
+        fresh = e is not None and self.now-e.ms <= self.cfg.stale
+        if not t.position:
+            if fresh:
+                self.enter(t, e)
+            else:
+                self.finish(t, "cancel", "stale_quote")
+            return
+        q = self.mark(t, e) if fresh else None
+        if q and self.cash - self.pending + t.position.worth >= 0:
+            self.exit(t, e, q)
+        else:
+            t.order = None
+            t.position.worth = None
+            self.log(t, "stale", "liquidity" if fresh else "stale_quote")
+
+    def timing_fields(self, order, e):
+        if self.timing == Timing():
+            return {}
+        return dict(model_ms=order.delay, landing_ms=order.delay-self.timing.overhead_ms,
+                    overhead_ms=self.timing.overhead_ms, quote_ms=e.ms, quote_age_ms=self.now-e.ms,
+                    extra_wait_ms=self.now-order.ms-order.delay, fill_model=self.timing.fill)
 
     def gap(self):
         self.stats["gaps"] += 1
@@ -197,7 +232,7 @@ class Engine:
             self.signal(t, e)
 
     def ready(self, order, e):
-        return e.ms >= order.ms + self.cfg.latency and e.slot > order.slot
+        return self.timing.fill == "next" and e.ms >= order.ms + order.delay and e.slot > order.slot
 
     def signal(self, t, e):
         cfg = self.cfg
@@ -215,7 +250,8 @@ class Engine:
         if not q:
             self.finish(t, "skip", "liquidity")
             return
-        t.order = Order(e.ms, e.slot, "flow", budget, q.units)
+        t.order = Order(e.ms, e.slot, "flow", budget, q.units,
+                        self.timing.delay(e, "buy", cfg.latency))
         self.pending += budget + cfg.tx_fee
         self.schedule(t)
         self.log(t, "signal", "flow", budget=budget, expected=q.units)
@@ -233,12 +269,12 @@ class Engine:
         self.pending -= cost
         self.cash -= cost
         self.fees += q.fee + self.cfg.tx_fee
-        t.position = Position(e.ms, cost, q.units)
+        t.position = Position(self.now, cost, q.units)
         t.order = None
         self.mark(t, e)
         self.log(t, "buy", "flow", cost=cost, tokens=q.units, curve_fee=q.fee,
-                 tx_fee=self.cfg.tx_fee, slip_tokens=q.haircut, wait_ms=e.ms-order.ms,
-                 signal_ms=order.ms, vs=e.vs, vt=e.vt)
+                 tx_fee=self.cfg.tx_fee, slip_tokens=q.haircut, wait_ms=self.now-order.ms,
+                 signal_ms=order.ms, vs=e.vs, vt=e.vt, **self.timing_fields(order, e))
 
     def mark(self, t, e):
         p = t.position
@@ -267,7 +303,8 @@ class Engine:
             reason = "timeout"
         else:
             return
-        t.order = Order(e.ms, e.slot, reason)
+        t.order = Order(e.ms, e.slot, reason, delay=self.timing.delay(e, "sell", cfg.latency))
+        self.schedule(t)
         self.log(t, "exit_signal", reason, mark=p.worth)
 
     def exit(self, t, e, q):
@@ -277,12 +314,12 @@ class Engine:
         self.realized += net
         self.fees += q.fee + self.cfg.tx_fee
         self.stats["wins"] += int(net > 0)
-        self.curve.append((e.ms, self.realized))
+        self.curve.append((self.now, self.realized))
         row = self.log(t, "sell", order.reason, pnl=net, pct=100*net/p.cost,
                        received=p.worth, cost=p.cost, tokens=p.tokens,
                        curve_fee=q.fee, tx_fee=self.cfg.tx_fee, slip_lamports=q.haircut,
-                       hold_ms=e.ms-p.opened, wait_ms=e.ms-order.ms,
-                       signal_ms=order.ms, vs=e.vs, vt=e.vt)
+                       hold_ms=self.now-p.opened, wait_ms=self.now-order.ms,
+                       signal_ms=order.ms, vs=e.vs, vt=e.vt, **self.timing_fields(order, e))
         self.closed.appendleft(row)
         t.position = t.order = None
         self.finish(t, None, order.reason)

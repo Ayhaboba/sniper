@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Sniper · Paper trading</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+:root {color-scheme:dark;--bg:#0b0e12;--panel:#12161d;--line:#252a33;--fg:#f1f4fa;--dim:#94a0b1;--mint:#70efbd;--red:#ff8395;--yellow:#ffc576;--num:ui-monospace,"Cascadia Code","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;color:var(--fg);background:var(--bg);font:14px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input{color:inherit;font:inherit;border:none;background:none}
+button{cursor:pointer;padding:0}button:hover{color:white;filter:brightness(1.17)}button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+header,.row,.tabs,.brand,.market,.tag,.coin,.status,.tools,.pill{display:flex;align-items:center;gap:10px}
+header,.row{justify-content:space-between}
+header{padding:17px max(4vw,18px);background:#0f1217;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-size:20px;font-weight:720;letter-spacing:-.7px}
+.brand svg{width:31px;color:var(--mint)}
+.eyebrow{letter-spacing:1.2px;font-size:11px;font-weight:700}
+.tag,.pill{font:600 11px/1.7 var(--num);background:#1e282a;color:var(--mint);border-radius:5px;padding:2px 8px;white-space:nowrap;letter-spacing:.3px}
+.tag{margin-left:4px}.pill{color:#bbc7d8;background:#212832}
+.market{gap:20px;font-size:13px;color:var(--dim);flex-wrap:wrap}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor}
+.control,input{border:1px solid #303743;border-radius:8px;padding:8px 13px;background:#171c24;color:#c8d1de;font-weight:500;font-size:13px}
+.control{display:flex;align-items:center;gap:8px}.control svg{width:16px}
+main{width:92%;max-width:1510px;margin:auto;padding:29px 0}
+h1,h2,p,h3{margin:0} h1{font-size:25px;letter-spacing:-.75px;font-weight:650}h2{font-size:16px;letter-spacing:-.28px;font-weight:620}
+small,.dim,.label,footer{color:var(--dim)}.label{font-size:13px;font-weight:500}
+.subtitle{margin-top:5px;color:var(--dim);font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0 16px}
+.card,section,dialog{background:var(--panel);border:1px solid var(--line);border-radius:14px;min-width:0;overflow:hidden}
+.card{padding:17px 20px}
+.num{font-family:var(--num);font-size:13px}
+.big{font:600 clamp(22px,2.15vw,34px)/1.5 var(--num);letter-spacing:-1.1px;white-space:nowrap;margin:3px 0}
+.big span{font:500 13px system-ui;letter-spacing:0;color:var(--dim)}
+.up{color:var(--mint)!important}.down{color:var(--red)!important}.warn{color:var(--yellow)!important}
+.layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(320px,1fr);gap:16px;align-items:start}
+.primary{display:grid;gap:16px;min-width:0}
+.heading{padding:18px 20px;gap:12px}
+.chart{position:relative;padding:0 18px 12px}
+#plot{width:100%;height:221px;display:block}
+#tooltip{position:absolute;top:8px;pointer-events:none;background:#222b34;padding:7px 10px;border-radius:6px;box-shadow:0 2px 10px #0004}
+#marker{position:absolute;top:0;bottom:41px;border-left:1px dashed #607286;pointer-events:none}
+#blank{position:absolute;inset:38% 6% auto;text-align:center;color:var(--dim);font-size:13px}
+.tabs{gap:20px;flex-wrap:wrap}
+.tabs button{padding:16px 0;color:#939fb1;border-bottom:2px solid transparent;font-size:14px;font-weight:570}
+.tabs button[aria-selected=true]{color:#fff;border-color:var(--mint)}
+.tabs b{font:12px var(--num);color:var(--dim);margin-left:5px}
+.tools{padding:0 19px;border-bottom:1px solid var(--line);justify-content:space-between;flex-wrap:wrap}
+input{width:145px;padding:6px 9px;background:var(--bg)}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:13px}
+th{font-weight:500;color:var(--dim);font-size:12px;background:#10141a}
+td,th{padding:11px 14px;border-bottom:1px solid #212631}
+td:first-child,th:first-child{text-align:left;padding-left:20px}
+td:last-child,th:last-child{padding-right:20px}
+tr:last-child td{border-bottom:0}
+tbody tr:hover,.feedrow:hover{background:#1a2029}
+.scroll{overflow:auto;max-height:475px;scrollbar-width:thin;scrollbar-color:#374252 transparent}
+.coin{gap:10px;text-align:left;min-width:0}
+.icon{display:grid;place-items:center;width:30px;height:30px;flex:none;font:600 13px var(--num);border-radius:50%}
+.name{font-weight:610;max-width:123px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;color:var(--fg)}
+.coin small{display:block;font:11px/1.6 var(--num)}
+#feed{max-height:775px;overflow:auto;scrollbar-width:thin;scrollbar-color:#374252 transparent}
+.feedrow{display:grid;grid-template-columns:1fr auto;gap:5px 10px;border-top:1px solid var(--line);padding:13px 19px;width:100%;text-align:left;align-items:center}
+.feedrow small:last-child,.feedrow .num{text-align:right}.feedrow small{font-size:12px}.feedrow.active{box-shadow:inset 3px 0 var(--mint);background:#1a2526}
+.feedrow .coin{pointer-events:none}
+.empty{text-align:center;padding:44px 15px;color:var(--dim);font-size:13px}
+#warning{padding:10px 17px;color:var(--yellow);background:#29231c;border-radius:9px;margin:0 0 16px;font-size:13px;text-align:left;width:100%}
+#warning:hover{background:#332b20}
+footer{padding:18px 2px;font-size:12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+dialog{width:min(430px,94%);padding:20px;overflow:auto}
+dialog::backdrop{background:#0009;backdrop-filter:blur(3px)}
+dl{margin:8px 0}dl .row{border-bottom:1px solid var(--line);padding:8px 1px;font-size:13px}
+dd{margin:0;font-family:var(--num);text-align:right}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 17px;border-radius:10px;background:#253735;color:var(--mint);box-shadow:0 4px 10px #0005;overflow-wrap:anywhere}
+@media(max-width:1050px){main{width:95%}header{padding:14px 2.5%}.layout{grid-template-columns:minmax(0,1fr) 303px}.cards{gap:9px}.card{padding:13px}.tools{padding-bottom:10px;gap:5px}.feedrow{padding:12px 14px}.tabs{gap:13px}.market{gap:12px}}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.cards{grid-template-columns:1fr 1fr}.market{gap:12px}.tools{padding-bottom:0}main{width:94%;padding:20px 0}.big{font-size:24px}#feed{max-height:475px}.heading{padding:14px 16px}}
+@media(max-width:580px){.brand{font-size:18px}.brand svg{width:26px}header{padding:11px 3%;gap:12px}.market{width:100%;justify-content:space-between;font-size:12px;gap:6px}.control{padding:6px 10px;font-size:12px}h1{font-size:22px}.cards{margin:15px 0 12px}.card{padding:12px}.big{font-size:clamp(16px,4.8vw,22px);letter-spacing:-.75px}.big span,.label,.subtitle,.card small{font-size:11px}.tools{padding:0 13px 12px}.tabs button{font-size:13px}.tabs{gap:12px}input{width:100%}.chart{padding:0 9px 10px}#plot{height:165px}.layout,.primary{gap:12px}.heading h2{font-size:15px}.heading .num{font-size:11px}.intro{align-items:flex-start}.name{max-width:105px}td,th{padding:10px}.pill{font-size:10px}.tag{font-size:10px}#warning{font-size:12px}.coin{gap:6px}.icon{width:26px;height:26px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand">
+ <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="16" cy="16" r="11.5"/><circle cx="16" cy="16" r="3" fill="currentColor" stroke="none"/><path d="M16 0v9m0 14v9M0 16h9m14 0h9"/></svg>
+ Sniper <span class="tag">PAPER ONLY</span></div>
+ <div class="market">
+  <span class="status"><i class="dot" id="light"></i><span id="status">Соединение…</span></span>
+  <span id="clock" class="num">00:00</span>
+  <button class="control" id="settings"><svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M1 5h4m5 0h9M1 15h9m5 0h4"/><circle cx="7.5" cy="5" r="2.5"/><circle cx="12.5" cy="15" r="2.5"/></svg>Параметры</button>
+ </div>
+</header>
+<main>
+ <div class="row intro"><div><h1>Торговая сессия</h1><p class="subtitle" id="sub">Solana · Pump.fun</p></div><span class="pill" id="mode">PAPER</span></div>
+ <div class="cards">
+  <div class="card"><div class="label">Свободно</div><div class="big" id="cash">—</div><small id="initial"></small></div>
+  <div class="card"><div class="label">Закрытый PnL</div><div class="big" id="pnl">—</div><small id="fees"></small></div>
+  <div class="card"><div class="label">Прибыльные сделки</div><div class="big" id="win">—</div><small id="ratio"></small></div>
+  <div class="card"><div class="label">Оценка капитала</div><div class="big" id="equity">—</div><small id="position"></small></div>
+ </div>
+ <button id="warning" hidden></button>
+ <div class="layout">
+  <div class="primary">
+   <section>
+    <div class="row heading"><h2>Результат закрытых сделок</h2><span class="num dim">SOL · <span id="range"></span></span></div>
+    <div class="chart">
+     <svg id="plot" role="img" aria-label="Накопленный результат закрытых сделок в SOL"></svg>
+     <div id="blank">График появится после первой продажи</div><div id="marker" hidden></div>
+     <div class="num" id="tooltip" hidden></div>
+    </div>
+   </section>
+   <section>
+    <div class="tools">
+     <div class="tabs" role="tablist">
+      <button data-tab="closed" role="tab" aria-selected="true">Сделки<b id="nClosed"></b></button>
+      <button data-tab="positions" role="tab" aria-selected="false">Позиции<b id="nOpen"></b></button>
+      <button data-tab="actions" role="tab" aria-selected="false">Журнал</button>
+     </div>
+     <input id="filter" type="search" aria-label="Найти токен или mint" placeholder="Токен или mint">
+    </div>
+    <div id="table" class="scroll"></div>
+   </section>
+  </div>
+  <section>
+   <div class="row heading"><h2>Лента запусков</h2><span class="pill" id="launches"></span></div>
+   <div id="feed"></div>
+  </section>
+ </div>
+ <footer><span id="health"></span><span>Только симуляция · Кошелёк не подключён</span></footer>
+</main>
+<dialog id="dialog">
+ <div class="row"><h2>Параметры сессии</h2><button class="control" id="close">Закрыть</button></div>
+ <dl id="params"></dl><p class="subtitle">Значения задаются при запуске бота. Порог выхода служит сигналом. Цена исполнения может отличаться.</p>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), fmt=(x,n=5)=>Number(x/1e9).toFixed(n),
+ signed=(x,n=5)=>(x>0?"+":"")+fmt(x,n),
+ color=x=>x>0?"up":x<0?"down":"", short=m=>m.slice(0,5)+"…"+m.slice(-4),
+ esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;"),
+ sec=ms=>Number((ms/1000).toFixed(1))+" с",
+ clock=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,"0")).join(":").replace(/^00:/,""),
+ set=(id,text)=>$(id).textContent=text;
+const reason={flow:"Приток SOL",take:"Тейк-профит",stop:"Стоп-лосс",timeout:"По времени",trail:"Трейлинг",no_fill:"Нет сделки",migration:"Миграция",gap:"Разрыв связи",weak_flow:"Слабый приток",creator_sell:"Продажа автора",chase:"Ушла цена",capacity:"Лимит позиций",window:"Окно истекло",cash:"Мало SOL",liquidity:"Ликвидность",watch:"Наблюдение",pending:"Ждём вход",open:"Открыта",unresolved:"Без оценки"};
+const actions={signal:"Сигнал входа",exit_signal:"Сигнал выхода",cancel:"Отмена",skip:"Пропуск",buy:"Покупка",sell:"Продажа",unresolved:"Без оценки",stale:"Нет цены"};
+const statusText={starting:"Запуск",connecting:"Подключение",subscribed:"Подписка активна",finished:"Завершено",stopped:"Остановлено",playing:"Воспроизведение",error:"Ошибка"};
+let state,tab="closed",toastTimer,points,plotMax,plotMin;
+function coin(r,button=true){
+ const hue=(r.mint.charCodeAt(0)*39 + r.mint.charCodeAt(4)*11)%360;
+ const badge='<span class="icon" style="background:hsl('+hue+' 34% 20%);color:hsl('+hue+' 77% 77%)">'+esc(Array.from(r.symbol)[0]||"?")+'</span>';
+ const label=badge+'<span><bdi class="name">'+esc(r.symbol)+'</bdi><small>'+esc(short(r.mint))+'</small></span>';
+ return button?'<button class="coin" data-copy="'+esc(r.mint)+'" title="Скопировать '+esc(r.mint)+'">'+label+'</button>':'<div class="coin">'+label+'</div>';
+}
+function number(id,n,sign=false){
+ const item=$(id);
+ item.className="big "+(sign?color(n):"");
+ item.innerHTML=(n==null?"—":sign?signed(n):fmt(n))+" <span>SOL</span>";
+}
+function plot(s){
+ const graph=$("plot"), w=graph.clientWidth,h=graph.clientHeight, right=w-68, bottom=h-29;
+ if(!w)return;
+ points=s.curve;
+ plotMax=Math.max(1000,s.ms);
+ plotMin=points[0][0];
+ if(plotMin===plotMax)plotMin-=1000;
+ const vals=points.map(p=>p[1]);
+ const min=Math.min(0,...vals), max=Math.max(0,...vals),delta=(max-min)||1000000;
+ const y=v=>10+(max-v)/delta*(bottom-22),x=t=>3+(t-plotMin)/(plotMax-plotMin)*(right-6);
+ let out="";
+ for(let i=0;i<=4;i++){
+   let val=max-i*delta/4, pos=y(val);
+   out+='<path d="M3 '+pos+'H'+right+'" stroke="#262c36" stroke-dasharray="4 4"/>';
+   if(points.length>1)out+='<text x="'+(w-1)+'" y="'+(pos+4)+'" text-anchor="end">'+fmt(val,delta<1000000?6:4)+'</text>';
+ }
+ for(let i=0;i<=4;i++){
+   const t=plotMin+(plotMax-plotMin)*i/4;
+   out+='<text x="'+x(t)+'" y="'+(h-5)+'" text-anchor="'+(!i?"start":i===4?"end":"middle")+'">'+clock(t)+'</text>';
+ }
+ $("blank").hidden=points.length>1;
+ set("range",points.length===300?"300 точек":"Вся сессия");
+ if(points.length>1){
+  const c=s.realized<0?"#ff8395":"#70efbd";
+  let path="M3 "+y(points[0][1]);
+  for(const [time,v] of points.slice(1))path+=" H"+x(time)+"V"+y(v);
+  path+=" H"+x(plotMax);
+  out+='<defs><linearGradient id="shade" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="'+c+'" stop-opacity=".18"/><stop offset="1" stop-color="'+c+'" stop-opacity=".01"/></linearGradient></defs>';
+  out+='<path d="'+path+' V'+bottom+' H3Z" fill="url(#shade)"/><path d="M3 '+y(0)+'H'+right+'" stroke="#485160" stroke-dasharray="3 3"/>';
+  out+='<path d="'+path+'" stroke="'+c+'" fill="none" stroke-width="2.2" stroke-linejoin="round"/>';
+  out+='<circle cx="'+x(plotMax)+'" cy="'+y(s.realized)+'" r="4" fill="'+c+'"/>';
+ }
+ graph.innerHTML='<g font-family="monospace" font-size="11" fill="#96a1b2">'+out+'</g>';
+}
+$("plot").onpointermove=e=>{
+ if(!points||points.length<2)return;
+ const box=e.currentTarget.getBoundingClientRect(),left=e.clientX-box.left;
+ const t=plotMin+(plotMax-plotMin)*Math.max(0,Math.min(1,(left-3)/(box.width-74)));
+ const v=points.filter(p=>p[0]<=t).at(-1);
+ if(!v)return;
+ set("tooltip",clock(t)+"  "+signed(v[1])+" SOL");
+ $("tooltip").hidden=$("marker").hidden=false;
+ $("tooltip").style.left=Math.max(0,Math.min(left+30,box.width-169))+"px";
+ $("marker").style.left=e.currentTarget.offsetLeft+left+"px";
+};
+$("plot").onpointerleave=()=>{$("tooltip").hidden=$("marker").hidden=true};
+function renderTable(){
+ if(!state)return;
+ const q=$("filter").value.trim().toLowerCase();
+ const items=state[tab].filter(r=>!q||[r.symbol,r.mint].some(v=>v.toLowerCase().includes(q)));
+ const labels={
+  closed:["Токен","Выход","В позиции","Результат","PnL, SOL"],
+  positions:["Токен","Вход, SOL","В позиции","Состояние","PnL, SOL"],
+  actions:["Токен","Время","Событие","Причина","SOL"]
+ }[tab];
+ const rows=items.map(r=>{
+   const pnl=r.pnl==null?'<span class="warn">Нет цены</span>':'<span class="num '+color(r.pnl)+'">'+signed(r.pnl,6)+'</span>';
+   let values;
+   if(tab==="closed")values=[reason[r.reason],sec(r.hold_ms),'<span class="num '+color(r.pnl)+'">'+(r.pct>0?"+":"")+r.pct.toFixed(2)+'%</span>',pnl];
+   if(tab==="positions")values=[fmt(r.cost),sec(state.ms-r.opened),r.state==="open"?"Открыта":"Выход · "+reason[r.state],pnl];
+   if(tab==="actions")values=[clock(r.ms),actions[r.action],reason[r.reason],r.action==="sell"?pnl:r.cost?fmt(r.cost):r.budget?fmt(r.budget):"—"];
+   return "<tr><td>"+coin(r)+"</td><td>"+values.join("</td><td>")+"</td></tr>";
+ });
+ const empty=q?"Совпадений нет":({closed:"Закрытых сделок пока нет",positions:"Нет открытых позиций",actions:"Ждём первый сигнал"})[tab];
+ $("table").innerHTML=rows.length?"<table><thead><tr><th>"+labels.join("</th><th>")+"</th></tr></thead><tbody>"+rows.join("")+"</tbody></table>":'<div class="empty">'+empty+'</div>';
+}
+function feed(s){
+ const list=[...s.positions,...s.watch].sort((a,b)=>b.start-a.start);
+ set("launches",s.stats.launches||0);
+ const chosen=$("filter").value;
+ $("feed").innerHTML=list.map(r=>{
+  const active=chosen===r.mint?" active":"";
+  const label=r.opened!=null&&r.pnl==null?"Нет цены":reason[r.state];
+  const tone=r.opened!=null&&r.pnl==null?"warn":r.state==="open"?"up":r.state==="pending"?"warn":"dim";
+  return '<button data-mint="'+esc(r.mint)+'" title="Показать события '+esc(r.mint)+'" class="feedrow'+active+'">'+
+    coin(r,false)+'<span class="num '+color(r.flow)+'">'+signed(r.flow,3)+' SOL</span>'+
+    '<small>'+clock(r.start)+' · Покупателей '+r.buyers+'</small><small class="'+tone+'">'+label+'</small></button>';
+ }).join("")||'<div class="empty">Ждём события Pump.fun</div>';
+}
+function parameters(s){
+ const c=s.config;
+ const groups=[["Лимит на сделку",fmt(c.size)+" SOL"],["Доля капитала","до "+c.risk_pct+"%"],["Лимит позиций",c.max_positions],["Покупатели","от "+c.buyers],["Чистый приток","от "+fmt(c.min_flow,3)+" SOL"],["Окно входа",sec(c.window)],["Задержка на сторону",c.latency+" мс"],["Ожидание входа",sec(c.ttl)],["Срок цены",sec(c.stale)],["Комиссия кривой",c.fee_bps/100+"%"],["Сетевая комиссия",c.tx_fee+" лампортов"],["Проскальзывание",c.slip_bps/100+"%"],["Допуск на вход",c.max_chase_bps/100+"%"],["Тейк / стоп","+"+c.tp+"% / −"+c.sl+"%"],["Трейлинг",c.trail?c.trail+"%":"выкл."],["Лимит удержания",sec(c.hold)]];
+ $("params").innerHTML=groups.map(([n,v])=>'<div class="row"><dt class="dim">'+n+'</dt><dd>'+esc(v)+'</dd></div>').join("");
+}
+function render(s){
+ const a=s.stats, f=s.feed, closed=a.sell||0, count=s.positions.length;
+ const demo=s.source==="demo", replay=s.mode==="replay";
+ set("mode",(replay?"REPLAY · ":"")+(demo?"DEMO":replay?"SOLANA":"LIVE"));
+ set("clock",clock(s.ms));
+ set("status",statusText[s.status]||s.status);
+ $("light").className="dot "+(s.done?"dim":s.status==="subscribed"||s.status==="playing"?"up":"warn");
+ set("sub","Solana / Pump.fun · "+(demo?"Сценарий на синтетических данных":replay?"Повтор записи торгов":"События реального рынка")+(s.mint?" · "+short(s.mint):""));
+ number("cash",s.cash-s.reserved);
+ number("pnl",s.realized,true);
+ number("equity",s.equity);
+ set("initial",s.reserved?"В резерве "+fmt(s.reserved)+" SOL":"Старт "+fmt(s.config.balance,3)+" SOL");
+ set("fees","Комиссии "+fmt(s.fees,5)+" SOL");
+ set("win",closed?((a.wins||0)*100/closed).toFixed(1)+"%":"—");
+ set("ratio",(a.wins||0)+" из "+closed+" закрытых");
+ set("position","Открыто "+count+" · Без оценки "+s.unknown);
+ set("nClosed",closed);
+ set("nOpen",count);
+ $("warning").hidden=!s.unknown;
+ const missing=a.unresolved||0;
+ set("warning","Без оценки "+s.unknown+" · Нет свежей цены или ликвидности у "+(s.unknown-missing)+", мигрировали "+missing+". Общий капитал неизвестен. Подробнее →");
+ set("health","Сделок в наблюдении "+(a.trades||0)+" · Разрывов "+(a.gaps||0)+(s.mode==="live"?" · RPC "+(f.notifications||0)+" · Событий "+(f.decoded||0)+" · Ошибок разбора "+((f.malformed||0)+(f.bad_stack||0)+(f.truncated||0)):""));
+ plot(s);feed(s);renderTable();parameters(s);
+}
+function selectTab(name){
+ tab=name;
+ document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===tab));
+ $("table").scrollTop=0;
+ renderTable();
+}
+$("filter").oninput=()=>{if(state){renderTable();feed(state)}};
+$("warning").onclick=()=>{
+ $("filter").value="";
+ selectTab(state.stats.unresolved?"actions":"positions");
+ $("table").scrollIntoView({block:"nearest"});
+};
+$("settings").onclick=()=>$("dialog").showModal();
+$("close").onclick=()=>$("dialog").close();
+document.addEventListener("click",async e=>{
+ const b=e.target.closest("button"); if(!b)return;
+ if(b.dataset.tab)selectTab(b.dataset.tab);
+ if(b.dataset.copy){
+   try{await navigator.clipboard.writeText(b.dataset.copy);set("toast","Mint скопирован")}
+   catch{set("toast",b.dataset.copy)}
+   $("toast").hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").hidden=true,2400);
+ }
+ if(b.dataset.mint){
+   $("filter").value=$("filter").value===b.dataset.mint?"":b.dataset.mint;
+   selectTab("actions");feed(state);
+   $("table").scrollIntoView({block:"nearest"});
+ }
+});
+window.addEventListener("resize",()=>{if(state)plot(state)});
+async function refresh(){
+ try{
+  const res=await fetch("/api/state",{cache:"no-store"});
+  if(!res.ok)throw Error(res.status);
+  const next=await res.json();
+  if(next.config&&(!state||state.session!==next.session||!state.done)){state=next;render(state)}
+  else if(state){set("status",statusText[state.status]||state.status);$("light").className="dot dim";}
+ }catch{
+  set("status","Панель отключена");$("light").className="dot down";
+ }
+ setTimeout(refresh,state?.done?3000:500);
+}
+refresh();
+</script>
+</body>
+</html>

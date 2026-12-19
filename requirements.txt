@@ -1,0 +1,2 @@
+# Only the live read-only feed uses this dependency.
+websockets>=14.2,<17
